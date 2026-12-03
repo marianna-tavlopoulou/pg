@@ -18,7 +18,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 /**
  * Spring Batch daily settlement job.
  * Chunk size 100: reads 100 records, processes, writes, commits. Repeat.
- * If one chunk fails, only that chunk retries — not the whole job.
+ * A failing item is skipped and the rest of its chunk still commits (no retry is configured).
+ * After 10 skips the step fails; chunks already committed stay committed.
  */
 @Configuration
 public class DailySettlementJob {

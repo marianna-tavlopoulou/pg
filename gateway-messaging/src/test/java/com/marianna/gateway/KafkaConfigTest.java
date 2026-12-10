@@ -4,10 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.marianna.gateway.domain.PaymentEvent;
+import com.marianna.gateway.domain.PaymentEventType;
 import com.marianna.gateway.messaging.KafkaEventPublisher;
 import com.marianna.gateway.messaging.KafkaTopicProperties;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Supplier;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.producer.MockProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
@@ -15,6 +25,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.mock.MockProducerFactory;
 
 class KafkaConfigTest {
 
@@ -25,15 +37,6 @@ class KafkaConfigTest {
                     "gateway.messaging.payment-events-topic=orders-x",
                     "gateway.messaging.send-timeout-ms=15000",
                     "spring.kafka.admin.auto-create=false"); // no broker: don't try to create the NewTopics
-
-    @Test
-    void shouldSetMaxBlockMsToMatchPublisherTimeout() {
-        DefaultKafkaProducerFactory<String, String> producerFactory =
-                (DefaultKafkaProducerFactory<String, String>) new KafkaConfig().producerFactory();
-
-        assertThat(producerFactory.getConfigurationProperties())
-                .containsEntry(ProducerConfig.MAX_BLOCK_MS_CONFIG, 15_000);
-    }
 
     @Test
     void topicNamesComeFromConfigWithDerivedDlt() {
@@ -58,6 +61,31 @@ class KafkaConfigTest {
     }
 
     @Test
+    void publisherSendsToConfiguredTopicAndDeadLettersToDerivedDlt() {
+        // KafkaTemplate closes a non-transactional mock producer after each send, so hand out a fresh one each time.
+        List<MockProducer<String, String>> producers = new ArrayList<>();
+        Supplier<MockProducer<String, String>> newProducer = () -> {
+            MockProducer<String, String> producer =
+                    new MockProducer<>(true, new StringSerializer(), new StringSerializer());
+            producers.add(producer);
+            return producer;
+        };
+        contextRunner
+                .withBean(ProducerFactory.class, () -> new MockProducerFactory<>(newProducer))
+                .run(context -> {
+                    KafkaEventPublisher publisher = context.getBean(KafkaEventPublisher.class);
+
+                    publisher.publish(event());
+                    publisher.publishToDeadLetter(event(), "boom");
+
+                    assertThat(producers)
+                            .flatMap(MockProducer::history)
+                            .extracting(ProducerRecord::topic)
+                            .containsExactly("orders-x", "orders-x-dlt");
+                });
+    }
+
+    @Test
     void topicsAreNotCreatedWhenKafkaIsDisabled() {
         contextRunner
                 .withPropertyValues("gateway.messaging.kafka.enabled=false")
@@ -66,6 +94,31 @@ class KafkaConfigTest {
                     assertThat(context).doesNotHaveBean(NewTopic.class);
                     assertThat(context).hasSingleBean(KafkaTopicProperties.class);
                 });
+    }
+
+    @Test
+    void producerIsConfiguredOnlyFromSpringKafkaProperties() {
+        contextRunner
+                .withPropertyValues(
+                        "spring.kafka.producer.acks=all", "spring.kafka.producer.properties.max.block.ms=15000")
+                .run(context -> {
+                    assertThat(context).hasSingleBean(ProducerFactory.class);
+                    DefaultKafkaProducerFactory<?, ?> producerFactory =
+                            context.getBean(DefaultKafkaProducerFactory.class);
+                    assertThat(producerFactory.getConfigurationProperties())
+                            .containsEntry(ProducerConfig.ACKS_CONFIG, "all")
+                            .containsEntry(ProducerConfig.MAX_BLOCK_MS_CONFIG, "15000");
+                });
+    }
+
+    private static PaymentEvent event() {
+        return new PaymentEvent(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                PaymentEventType.PAYMENT_COMPLETED,
+                "{}",
+                Instant.now());
     }
 
     @Configuration(proxyBeanMethods = false)

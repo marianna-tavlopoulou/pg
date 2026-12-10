@@ -29,6 +29,7 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+        max.block.ms: 15000 # max time send() blocks on metadata / a full buffer before the future exists
     consumer:
       group-id: payment-gateway-group
       auto-offset-reset: earliest

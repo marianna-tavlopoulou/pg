@@ -59,6 +59,7 @@ logging:
 gateway:
   messaging:
     payment-events-topic: payment-events
+    # dlt-topic: defaults to <payment-events-topic>-dlt
     send-timeout-ms: 15000
   poller:
     outbox:

@@ -22,7 +22,7 @@ public class KafkaEventPublisher implements EventPublisher {
 
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final String topic;
-    private static final String DEAD_LETTER_TOPIC = "payment-events-dlt";
+    private final String deadLetterTopic;
     private static final String DEAD_LETTER_REASON_HEADER = "dlt-reason";
 
     private final Integer sendTimeoutMs;
@@ -30,11 +30,12 @@ public class KafkaEventPublisher implements EventPublisher {
 
     public KafkaEventPublisher(
             KafkaTemplate<String, String> kafkaTemplate,
-            @Value("${gateway.messaging.payment-events-topic}") String topic,
+            KafkaTopicProperties topics,
             @Value("${gateway.messaging.send-timeout-ms}") Integer sendTimeoutMs,
             ObjectMapper objectMapper) {
         this.kafkaTemplate = kafkaTemplate;
-        this.topic = topic;
+        this.topic = topics.paymentEventsTopic();
+        this.deadLetterTopic = topics.dltTopic();
         this.sendTimeoutMs = sendTimeoutMs;
         this.objectMapper = objectMapper;
     }
@@ -72,15 +73,16 @@ public class KafkaEventPublisher implements EventPublisher {
     public void publishToDeadLetter(PaymentEvent event, String reason) {
         String payload = serialize(event);
         String customerId = event.customerId().toString();
-        ProducerRecord<String, String> record = new ProducerRecord<>(DEAD_LETTER_TOPIC, customerId, payload);
+        ProducerRecord<String, String> record = new ProducerRecord<>(deadLetterTopic, customerId, payload);
         record.headers().add(DEAD_LETTER_REASON_HEADER, reason.getBytes(StandardCharsets.UTF_8));
 
         try {
-            awaitAcknowledgement(kafkaTemplate.send(record), DEAD_LETTER_TOPIC, event);
+            awaitAcknowledgement(kafkaTemplate.send(record), deadLetterTopic, event);
         } catch (RuntimeException e) {
             log.error(
-                    "Failed to publish event {} to dead-letter topic for aggregateId: {} for customerId: {}",
+                    "Failed to publish event {} to dead-letter topic {} for aggregateId: {} for customerId: {}",
                     event.eventType(),
+                    deadLetterTopic,
                     event.aggregateId(),
                     customerId,
                     e);

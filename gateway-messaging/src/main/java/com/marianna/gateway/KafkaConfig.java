@@ -1,5 +1,6 @@
 package com.marianna.gateway;
 
+import com.marianna.gateway.messaging.KafkaTopicProperties;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -7,6 +8,7 @@ import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
@@ -15,32 +17,11 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
 
 @Configuration
-@ConditionalOnProperty(name = "gateway.messaging.kafka.enabled", havingValue = "true", matchIfMissing = true)
+@EnableConfigurationProperties(KafkaTopicProperties.class)
 public class KafkaConfig {
 
     @Value("${spring.kafka.bootstrap-servers}")
     private String bootstrapServers = "localhost:9092";
-
-    @Bean
-    public NewTopic paymentEventsTopic() {
-        return TopicBuilder.name("payment-events")
-                .partitions(3) // 3 partitions for scale. Messages sorted by customerId hash key.
-                .replicas(1) // 1 replica because our docker-compose is a single broker
-                .build();
-    }
-
-    @Bean
-    public NewTopic paymentFraudReviewTopic() {
-        return TopicBuilder.name("payment-fraud-review")
-                .partitions(1)
-                .replicas(1)
-                .build();
-    }
-
-    @Bean
-    public NewTopic paymentEventsDlt() {
-        return TopicBuilder.name("payment-events-dlt").partitions(1).replicas(1).build();
-    }
 
     @Bean
     public ProducerFactory<String, String> producerFactory() {
@@ -58,5 +39,34 @@ public class KafkaConfig {
     @Bean
     public KafkaTemplate<String, String> kafkaTemplate() {
         return new KafkaTemplate<>(producerFactory());
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(name = "gateway.messaging.kafka.enabled", havingValue = "true", matchIfMissing = true)
+    static class Topics {
+
+        @Bean
+        NewTopic paymentEventsTopic(KafkaTopicProperties topics) {
+            return TopicBuilder.name(topics.paymentEventsTopic())
+                    .partitions(3) // 3 partitions for scale. Messages sorted by customerId hash key.
+                    .replicas(1) // 1 replica because our docker-compose is a single broker
+                    .build();
+        }
+
+        @Bean
+        NewTopic paymentFraudReviewTopic() {
+            return TopicBuilder.name("payment-fraud-review")
+                    .partitions(1)
+                    .replicas(1)
+                    .build();
+        }
+
+        @Bean
+        NewTopic paymentEventsDltTopic(KafkaTopicProperties topics) {
+            return TopicBuilder.name(topics.dltTopic())
+                    .partitions(1)
+                    .replicas(1)
+                    .build();
+        }
     }
 }

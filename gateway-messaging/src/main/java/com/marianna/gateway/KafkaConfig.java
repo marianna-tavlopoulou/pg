@@ -70,14 +70,6 @@ public class KafkaConfig {
         }
 
         @Bean
-        NewTopic paymentFraudReviewTopic() {
-            return TopicBuilder.name("payment-fraud-review")
-                    .partitions(1)
-                    .replicas(1)
-                    .build();
-        }
-
-        @Bean
         NewTopic paymentEventsDltTopic(KafkaTopicProperties topics) {
             return TopicBuilder.name(topics.dltTopic())
                     .partitions(1)

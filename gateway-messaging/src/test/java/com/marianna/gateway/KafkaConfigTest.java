@@ -49,7 +49,7 @@ class KafkaConfigTest {
             assertThat(context).hasNotFailed();
             assertThat(context.getBeansOfType(NewTopic.class).values())
                     .extracting(NewTopic::name)
-                    .contains("orders-x", "orders-x-dlt");
+                    .containsExactlyInAnyOrder("orders-x", "orders-x-dlt");
             assertThat(context.getBean("paymentEventsTopic", NewTopic.class).numPartitions())
                     .isEqualTo(3);
         });
@@ -62,7 +62,7 @@ class KafkaConfigTest {
                 .run(context -> assertThat(
                                 context.getBeansOfType(NewTopic.class).values())
                         .extracting(NewTopic::name)
-                        .contains("orders-x", "orders-x.DLT"));
+                        .containsExactlyInAnyOrder("orders-x", "orders-x.DLT"));
     }
 
     @Test

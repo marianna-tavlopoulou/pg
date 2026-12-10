@@ -47,7 +47,7 @@ spring:
 server:
   port: 8080
   error:
-    include-message: always
+    include-message: never # error responses must not carry raw exception text
 
 jwt:
   secret: ${JWT_SECRET:this-is-a-super-secure-and-ultra-long-secret-key-for-marianna-payment-gateway-2026=}

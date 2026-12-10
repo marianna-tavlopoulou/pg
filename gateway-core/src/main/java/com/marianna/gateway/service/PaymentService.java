@@ -1,12 +1,12 @@
 package com.marianna.gateway.service;
 
 import com.marianna.gateway.domain.PaymentOrder;
+import com.marianna.gateway.port.DuplicateIdempotencyKeyException;
 import com.marianna.gateway.port.FraudEvaluator;
 import com.marianna.gateway.port.PaymentRepository;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -32,8 +32,9 @@ public class PaymentService {
         PaymentOrder saved;
         try {
             saved = saveNewOrder(order);
-        } catch (DataIntegrityViolationException e) {
-            return findExistingOrder(order);
+        } catch (DuplicateIdempotencyKeyException e) {
+            // Only a clash on the idempotency key means "seen before". Any other integrity violation propagates.
+            return findExistingOrder(order, e);
         }
 
         try {
@@ -59,11 +60,11 @@ public class PaymentService {
         return Optional.empty();
     }
 
-    private PaymentOrder findExistingOrder(PaymentOrder order) {
-        return paymentRepository
-                .findByIdempotencyKey(order.idempotencyKey())
-                .orElseThrow(() -> new DataIntegrityViolationException(
-                        "Duplicate key detected but existing record could not be retrieved"));
+    private PaymentOrder findExistingOrder(PaymentOrder order, DuplicateIdempotencyKeyException duplicate) {
+        return paymentRepository.findByIdempotencyKey(order.idempotencyKey()).orElseThrow(() -> {
+            log.error("Duplicate idempotency key detected but the existing payment could not be retrieved");
+            return duplicate;
+        });
     }
 
     private PaymentOrder saveNewOrder(PaymentOrder order) {

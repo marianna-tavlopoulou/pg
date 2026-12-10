@@ -9,6 +9,11 @@ import java.util.UUID;
 public interface PaymentRepository {
     PaymentOrder save(PaymentOrder order);
 
+    /**
+     * Inserts or updates the order and flushes immediately, so constraint violations surface here.
+     *
+     * @throws DuplicateIdempotencyKeyException if another payment already uses the order's idempotency key
+     */
     PaymentOrder saveAndFlush(PaymentOrder order);
 
     Optional<PaymentOrder> findById(UUID id);

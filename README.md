@@ -29,7 +29,7 @@ gateway-batch        (Spring Batch settlement report — work in progress, not w
 
 ### Payment flow
 
-1. `POST /api/v1/payments` saves a `PENDING` order. The `Idempotency-Key` is unique in the DB; a repeated key returns the original order.
+1. `POST /api/v1/payments` saves a `PENDING` order. The `Idempotency-Key` is unique in the DB; a repeated key returns the original order. Input that doesn't fit the columns is a 400 before anything is saved: `Idempotency-Key` non-blank and ≤ 255 chars, `description` ≤ 500 chars, `amount` ≤ 15 integer digits and ≤ 4 decimals (never rounded). Only a clash on the idempotency-key constraint counts as a repeat; any other database error is a 500, and error responses never include exception text.
 2. Fraud scoring (amount tiers, high-value wallet payments, Redis-backed velocity and duplicate-amount checks over a 5-minute window) decides the outcome:
    - score < 40 → `COMPLETED` (201)
    - 40 ≤ score < 70 → `PROCESSING`, i.e. held for review (201)

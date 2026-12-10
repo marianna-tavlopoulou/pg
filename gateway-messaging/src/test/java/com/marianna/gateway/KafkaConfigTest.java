@@ -1,6 +1,8 @@
 package com.marianna.gateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -11,6 +13,7 @@ import com.marianna.gateway.messaging.KafkaTopicProperties;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -36,7 +39,9 @@ class KafkaConfigTest {
             .withPropertyValues(
                     "gateway.messaging.payment-events-topic=orders-x",
                     "gateway.messaging.send-timeout-ms=15000",
-                    "spring.kafka.admin.auto-create=false"); // no broker: don't try to create the NewTopics
+                    "spring.kafka.admin.auto-create=false", // no broker: don't try to create the NewTopics
+                    "spring.kafka.producer.properties.delivery.timeout.ms=10000",
+                    "spring.kafka.producer.properties.request.timeout.ms=5000");
 
     @Test
     void topicNamesComeFromConfigWithDerivedDlt() {
@@ -109,6 +114,28 @@ class KafkaConfigTest {
                             .containsEntry(ProducerConfig.ACKS_CONFIG, "all")
                             .containsEntry(ProducerConfig.MAX_BLOCK_MS_CONFIG, "15000");
                 });
+    }
+
+    @Test
+    void startupFailsWhenSendTimeoutDoesNotOutlastDeliveryTimeout() {
+        contextRunner
+                .withPropertyValues("gateway.messaging.send-timeout-ms=10000")
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .rootCause()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("delivery.timeout.ms (10000)"));
+    }
+
+    @Test
+    void kafkaDefaultDeliveryTimeoutIsUsedWhenNotSet() {
+        // Kafka's default delivery.timeout.ms is 120 s, longer than any sensible poller wait.
+        assertThatIllegalStateException()
+                .isThrownBy(() -> KafkaConfig.checkSendTimeoutCoversDeliveryTimeout(Map.of(), 15_000))
+                .withMessageContaining("delivery.timeout.ms (120000)");
+        assertThatNoException()
+                .isThrownBy(() -> KafkaConfig.checkSendTimeoutCoversDeliveryTimeout(
+                        Map.of(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 10_000), 15_000));
     }
 
     private static PaymentEvent event() {

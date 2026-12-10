@@ -29,7 +29,15 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+        # Timeouts must satisfy:
+        #   delivery.timeout.ms >= linger.ms (0) + request.timeout.ms   (Kafka rejects the producer otherwise)
+        #   gateway.messaging.send-timeout-ms > delivery.timeout.ms     (checked at startup by KafkaConfig: the
+        #                                                               producer must give up before the poller does,
+        #                                                               or a timed-out send can be delivered late and
+        #                                                               then re-sent)
         max.block.ms: 15000 # max time send() blocks on metadata / a full buffer before the future exists
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
     consumer:
       group-id: payment-gateway-group
       auto-offset-reset: earliest
@@ -61,7 +69,7 @@ gateway:
   messaging:
     payment-events-topic: payment-events
     # dlt-topic: defaults to <payment-events-topic>-dlt
-    send-timeout-ms: 15000
+    send-timeout-ms: 15000 # must be > spring.kafka.producer.properties.delivery.timeout.ms
   poller:
     outbox:
       enabled: true

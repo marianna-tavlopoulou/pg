@@ -59,7 +59,8 @@ class KafkaEventPublisherTest {
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        kafkaEventPublisher = new KafkaEventPublisher(kafkaTemplate, TOPIC, 5000, objectMapper);
+        kafkaEventPublisher =
+                new KafkaEventPublisher(kafkaTemplate, new KafkaTopicProperties(TOPIC, null), 5000, objectMapper);
     }
 
     @Test

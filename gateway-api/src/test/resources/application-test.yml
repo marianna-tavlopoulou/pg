@@ -37,7 +37,7 @@ spring:
 gateway:
   messaging:
     payment-events-topic: payment-events
-    send-timeout-ms: 5000
+    send-timeout-ms: 15000 # must be > the producer delivery.timeout.ms (10000), checked at startup
     kafka: 
       enabled: false
   poller:

@@ -35,7 +35,7 @@ gateway-batch        (Spring Batch settlement report — work in progress, not w
    - 40 ≤ score < 70 → `PROCESSING`, i.e. held for review (201)
    - score ≥ 70 → `DECLINED` (422)
 3. The status update and an `outbox_events` row are written in one transaction. If finalization fails, the client gets the `PENDING` order and should poll `GET /api/v1/payments/{id}`.
-4. `OutboxPoller` (every 5 s, batches of 30) publishes unpublished events to the `payment-events` Kafka topic, keyed by `customerId`, waiting for broker ack (`acks=all`, idempotent producer, 15 s send timeout). Delivery is at-least-once and ordered per customer; consumers dedupe on `eventId`. Failure handling is described below.
+4. `OutboxPoller` (every 5 s, batches of 30) publishes unpublished events to the `payment-events` Kafka topic (`gateway.messaging.payment-events-topic`), keyed by `customerId`, waiting for broker ack (`acks=all`, idempotent producer, 15 s send timeout). The producer is configured only through `spring.kafka.producer.*`; the send timeout must be longer than the producer's `delivery.timeout.ms` (10 s), which is checked at startup, so a send the poller gave up on can't still be delivered and then re-sent. Delivery is at-least-once and ordered per customer; consumers dedupe on `eventId`. Failure handling is described below.
 
 ### Outbox failure handling
 
@@ -43,7 +43,7 @@ gateway-batch        (Spring Batch settlement report — work in progress, not w
 |---|---|
 | Kafka timeout or thread interrupt | Batch stops, retried next cycle. Not counted as an attempt (a DLT timeout happens after a failed main publish, which has already counted one). |
 | Other publish failure (poison event) | `attempts` +1, `last_error` = exception class + message (max 500 chars). That customer's later events wait (order is kept). |
-| `attempts` ≥ `max-attempts` (5) | Event is sent to `payment-events-dlt` (header `dlt-reason`) and marked `dead_lettered`; the customer is unblocked. |
+| `attempts` ≥ `max-attempts` (5) | Event is sent to `payment-events-dlt` (`gateway.messaging.dlt-topic`, default `<payment-events-topic>-dlt`; header `dlt-reason`) and marked `dead_lettered`; the customer is unblocked. |
 | DLT publish also fails, `attempts` ≥ `max-attempts` + `max-dead-letter-attempts` (5 + 3) | Event is **parked** (`parked_at` set) and kept in the DB with its payload; the customer is unblocked. Log token: `OUTBOX_EVENT_PARKED`. |
 | DB failure while recording / marking | Batch stops, retried next cycle. |
 

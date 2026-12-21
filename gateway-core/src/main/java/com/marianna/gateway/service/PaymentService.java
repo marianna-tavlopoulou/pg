@@ -61,10 +61,10 @@ public class PaymentService {
     }
 
     private PaymentOrder findExistingOrder(PaymentOrder order, DuplicateIdempotencyKeyException duplicate) {
-        return paymentRepository.findByIdempotencyKey(order.idempotencyKey()).orElseThrow(() -> {
-            log.error("Duplicate idempotency key detected but the existing payment could not be retrieved");
-            return duplicate;
-        });
+        return paymentRepository
+                .findByIdempotencyKey(order.idempotencyKey())
+                .orElseThrow(() -> new IdempotencyInvariantViolationException(
+                        "Idempotency key is already used, but the original payment could not be read", duplicate));
     }
 
     private PaymentOrder saveNewOrder(PaymentOrder order) {

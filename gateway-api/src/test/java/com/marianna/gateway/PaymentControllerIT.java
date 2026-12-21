@@ -16,10 +16,106 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.test.web.servlet.MvcResult;
 
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentControllerIT extends BaseIntegrationTest {
+
+    private static PaymentRequest request(String amount, String description) {
+        return new PaymentRequest(
+                UUID.randomUUID(), new BigDecimal(amount), Currency.EUR, PaymentMethod.CARD, description);
+    }
+
+    private ProblemDetail problem(MvcResult result) throws Exception {
+        return objectMapper.readValue(result.getResponse().getContentAsString(), ProblemDetail.class);
+    }
+
+    @Test
+    @DisplayName("Description of 500 chars is accepted")
+    void shouldAcceptDescriptionAtColumnLimit() throws Exception {
+        MvcResult result = createPaymentRaw(
+                request("100", "d".repeat(500)), UUID.randomUUID().toString());
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+    }
+
+    @Test
+    @DisplayName("Description over 500 chars returns 400, not a 409 from the database")
+    void shouldRejectDescriptionOverColumnLimit() throws Exception {
+        MvcResult result = assertBadRequest(
+                request("100", "d".repeat(501)), UUID.randomUUID().toString());
+
+        assertThat(problem(result).getDetail()).contains("description");
+    }
+
+    @Test
+    @DisplayName("Idempotency-Key of 255 chars is accepted")
+    void shouldAcceptIdempotencyKeyAtColumnLimit() throws Exception {
+        MvcResult result = createPaymentRaw(request("100", "Order #1"), randomKey(255));
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+    }
+
+    @Test
+    @DisplayName("Idempotency-Key over 255 chars returns 400, not a 409 from the database")
+    void shouldRejectIdempotencyKeyOverColumnLimit() throws Exception {
+        MvcResult result = assertBadRequest(request("100", "Order #1"), randomKey(256));
+
+        assertThat(problem(result).getDetail()).contains("Idempotency-Key");
+    }
+
+    @Test
+    @DisplayName("Blank Idempotency-Key returns 400")
+    void shouldRejectBlankIdempotencyKey() throws Exception {
+        MvcResult result = assertBadRequest(request("100", "Order #1"), "   ");
+
+        assertThat(problem(result).getDetail()).contains("Idempotency-Key");
+    }
+
+    @Test
+    @DisplayName("Amount with 4 decimals is stored exactly")
+    void shouldStoreAmountWithFourDecimalsExactly() throws Exception {
+        PaymentResponse created =
+                createPayment(request("10.1234", "Order #1"), UUID.randomUUID().toString());
+
+        assertThat(getPayment(created.id().toString()).amount()).isEqualByComparingTo("10.1234");
+    }
+
+    @Test
+    @DisplayName("Amount with 5 decimals returns 400 instead of being rounded")
+    void shouldRejectAmountWithMoreThanFourDecimals() throws Exception {
+        MvcResult result = assertBadRequest(
+                request("10.00001", "Order #1"), UUID.randomUUID().toString());
+
+        assertThat(problem(result).getDetail()).contains("amount");
+    }
+
+    @Test
+    @DisplayName("Amount with more than 15 integer digits returns 400")
+    void shouldRejectAmountWithMoreThanFifteenIntegerDigits() throws Exception {
+        assertBadRequest(
+                request("1234567890123456", "Order #1"), UUID.randomUUID().toString());
+    }
+
+    @Test
+    @DisplayName("Validation errors list the failing fields as Validation Failed problems")
+    void shouldReturnValidationProblemWithoutExceptionText() throws Exception {
+        MvcResult result = assertBadRequest(
+                request("10.00001", "d".repeat(501)), UUID.randomUUID().toString());
+
+        ProblemDetail problem = problem(result);
+        assertThat(problem.getTitle()).isEqualTo("Validation Failed");
+        assertThat(problem.getDetail()).contains("amount", "description").doesNotContain("Exception");
+    }
+
+    private static String randomKey(int length) {
+        return UUID.randomUUID().toString().concat("k".repeat(length)).substring(0, length);
+    }
 
     @Test
     @DisplayName("Valid payment completes successfully and returns 201")
@@ -136,13 +232,19 @@ class PaymentControllerIT extends BaseIntegrationTest {
 
     @Test
     @DisplayName("Search payment with non existant id should return 404")
-    void shouldReturn404WhenSearchingForNonExistantId() throws Exception {
+    void shouldReturn404WhenSearchingForNonExistantId(CapturedOutput output) throws Exception {
+        UUID id = UUID.randomUUID();
 
-        MvcResult mvcResult = mockMvc.perform(get("/api/v1/payments/{id}", UUID.randomUUID())
+        MvcResult mvcResult = mockMvc.perform(get("/api/v1/payments/{id}", id)
                         .header("Authorization", "Bearer " + authToken())
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isNotFound())
                 .andReturn();
+
+        // A client error, so warn without a stack trace, not error.
+        assertThat(output.getOut().lines().filter(line -> line.contains(id.toString())))
+                .isNotEmpty()
+                .allMatch(line -> line.contains("WARN"));
     }
 
     @Test

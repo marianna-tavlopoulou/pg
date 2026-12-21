@@ -1,6 +1,7 @@
 package com.marianna.gateway.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -12,6 +13,7 @@ import com.marianna.gateway.domain.FraudSignal;
 import com.marianna.gateway.domain.PaymentMethod;
 import com.marianna.gateway.domain.PaymentOrder;
 import com.marianna.gateway.domain.PaymentStatus;
+import com.marianna.gateway.port.DuplicateIdempotencyKeyException;
 import com.marianna.gateway.port.FraudEvaluator;
 import com.marianna.gateway.port.PaymentRepository;
 import java.math.BigDecimal;
@@ -102,6 +104,31 @@ class PaymentServiceTest {
     }
 
     @Test
+    @DisplayName("Other integrity violations are not treated as a duplicate idempotency key")
+    void shouldPropagateNonDuplicateIntegrityViolation() {
+        PaymentOrder incomingOrder = buildOrder(new BigDecimal("50.00"), PaymentMethod.CARD);
+        DataIntegrityViolationException valueTooLong = new DataIntegrityViolationException("value too long");
+        when(paymentRepository.saveAndFlush(incomingOrder)).thenThrow(valueTooLong);
+
+        assertThatThrownBy(() -> paymentService.submit(incomingOrder)).isSameAs(valueTooLong);
+
+        verify(paymentRepository, never()).findByIdempotencyKey(any());
+        verify(fraudEvaluator, never()).evaluate(any());
+    }
+
+    @Test
+    @DisplayName("Duplicate idempotency key whose payment cannot be found rethrows the duplicate")
+    void shouldRethrowDuplicateWhenExistingPaymentIsMissing() {
+        PaymentOrder incomingOrder = buildOrder(new BigDecimal("50.00"), PaymentMethod.CARD);
+        DuplicateIdempotencyKeyException duplicate = new DuplicateIdempotencyKeyException("already exists", null);
+        when(paymentRepository.saveAndFlush(incomingOrder)).thenThrow(duplicate);
+        when(paymentRepository.findByIdempotencyKey(incomingOrder.idempotencyKey()))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> paymentService.submit(incomingOrder)).isSameAs(duplicate);
+    }
+
+    @Test
     @DisplayName("Duplicate idempotency key returns existing payment without reprocessing")
     void shouldReturnExistingOnDuplicateKey() {
 
@@ -122,7 +149,7 @@ class PaymentServiceTest {
 
         when(paymentRepository.findByIdempotencyKey(any())).thenReturn(Optional.of(existingOrder));
         when(paymentRepository.saveAndFlush(incomingOrder))
-                .thenThrow(new DataIntegrityViolationException("already exists"));
+                .thenThrow(new DuplicateIdempotencyKeyException("already exists", null));
 
         PaymentOrder result = paymentService.submit(incomingOrder);
 

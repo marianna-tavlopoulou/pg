@@ -12,6 +12,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -52,11 +54,12 @@ public class PaymentController {
                 responseCode = "201",
                 description = "Payment order created successfully (status may be PENDING or COMPLETED)"),
         @ApiResponse(responseCode = "422", description = "Payment order was declined"),
-        @ApiResponse(responseCode = "400", description = "Invalid request payload"),
+        @ApiResponse(responseCode = "400", description = "Invalid request payload or Idempotency-Key header"),
         @ApiResponse(responseCode = "401", description = "Unauthorized — missing or invalid authentication token")
     })
     public ResponseEntity<PaymentResponse> submitPayment(
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            // Column is VARCHAR(255)
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 255) String idempotencyKey,
             @AuthenticationPrincipal UUID merchantId,
             @Valid @RequestBody PaymentRequest request) {
         PaymentOrder order = PaymentOrder.create(

@@ -1,6 +1,5 @@
 package com.marianna.gateway.exception;
 
-import com.marianna.gateway.port.DuplicateIdempotencyKeyException;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -43,32 +42,6 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return p;
     }
 
-    @ExceptionHandler(DuplicateIdempotencyKeyException.class)
-    ProblemDetail handleDuplicateIdempotencyKey(DuplicateIdempotencyKeyException ex) {
-        log.error("Idempotency key already used, but the existing payment could not be returned", ex);
-        var p = ProblemDetail.forStatusAndDetail(
-                HttpStatus.CONFLICT, "A payment with this Idempotency-Key already exists. Retry the request.");
-        p.setTitle("Idempotency key already exists");
-        return p;
-    }
-
-    @ExceptionHandler(IllegalStateException.class)
-    ProblemDetail handleIllegalState(IllegalStateException ex) {
-        log.error("Illegal state transition", ex);
-        var p = ProblemDetail.forStatusAndDetail(
-                HttpStatus.CONFLICT, "The payment is not in a state that allows this operation.");
-        p.setTitle("Invalid State Transition");
-        return p;
-    }
-
-    @ExceptionHandler(IllegalArgumentException.class)
-    ProblemDetail handleIllegalArgument(IllegalArgumentException ex) {
-        log.warn("Invalid request", ex);
-        var p = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "The request is invalid.");
-        p.setTitle("Invalid Request");
-        return p;
-    }
-
     @ExceptionHandler(OptimisticLockingFailureException.class)
     ProblemDetail handleOptimisticLockingFailure(OptimisticLockingFailureException ex) {
         log.error("Concurrent modification", ex);
@@ -79,8 +52,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     // Also covers DataIntegrityViolationException: request validation should stop bad input before the database, so
-    // a violation that still gets here is a server-side bug, not a duplicate request (that is
-    // DuplicateIdempotencyKeyException).
+    // a violation that still gets here is a server-side bug. A duplicate request never gets here: PaymentService
+    // answers it with the original payment.
     @ExceptionHandler(Exception.class)
     ProblemDetail handleGenericException(Exception ex) {
         log.error("Unhandled exception", ex);

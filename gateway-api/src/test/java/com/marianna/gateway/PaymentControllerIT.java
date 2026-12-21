@@ -190,6 +190,21 @@ class PaymentControllerIT extends BaseIntegrationTest {
     }
 
     @Test
+    @DisplayName("Unknown currency should return 400")
+    void shouldRejectUnknownCurrency() throws Exception {
+        String body =
+                objectMapper.writeValueAsString(request("100", "Order #1")).replace("\"EUR\"", "\"XXX\"");
+        assertThat(body).contains("\"XXX\"");
+
+        mockMvc.perform(post("/api/v1/payments")
+                        .header("Authorization", "Bearer " + authToken())
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     @DisplayName("Amount zero should return 400")
     void shouldRejectZeroAmount() throws Exception {
         PaymentRequest request =

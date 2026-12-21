@@ -117,15 +117,18 @@ class PaymentServiceTest {
     }
 
     @Test
-    @DisplayName("Duplicate idempotency key whose payment cannot be found rethrows the duplicate")
-    void shouldRethrowDuplicateWhenExistingPaymentIsMissing() {
+    @DisplayName(
+            "Duplicate idempotency key whose original payment cannot be read is an idempotency invariant violation")
+    void shouldThrowInvariantViolationWhenExistingPaymentIsMissing() {
         PaymentOrder incomingOrder = buildOrder(new BigDecimal("50.00"), PaymentMethod.CARD);
         DuplicateIdempotencyKeyException duplicate = new DuplicateIdempotencyKeyException("already exists", null);
         when(paymentRepository.saveAndFlush(incomingOrder)).thenThrow(duplicate);
         when(paymentRepository.findByIdempotencyKey(incomingOrder.idempotencyKey()))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> paymentService.submit(incomingOrder)).isSameAs(duplicate);
+        assertThatThrownBy(() -> paymentService.submit(incomingOrder))
+                .isInstanceOf(IdempotencyInvariantViolationException.class)
+                .hasCause(duplicate);
     }
 
     @Test

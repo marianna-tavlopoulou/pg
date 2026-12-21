@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 
 import com.marianna.gateway.domain.Currency;
+import com.marianna.gateway.domain.InvalidStateTransitionException;
 import com.marianna.gateway.domain.PaymentMethod;
 import com.marianna.gateway.domain.PaymentOrder;
 import com.marianna.gateway.dto.PaymentRequest;
@@ -15,8 +17,11 @@ import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.http.ProblemDetail;
 import org.springframework.test.web.servlet.MvcResult;
@@ -53,6 +58,28 @@ class PaymentErrorResponseIT extends BaseIntegrationTest {
         MvcResult result = createPaymentRaw(request(marker), UUID.randomUUID().toString());
 
         assertGenericServerError(result);
+    }
+
+    @ParameterizedTest
+    @MethodSource("internalExceptions")
+    @DisplayName("Internal exception reaching the controller returns a generic 500, not a 4xx")
+    void internalExceptionIsAServerError(RuntimeException exception) throws Exception {
+        String marker = "throw-from-save-and-flush";
+        doThrow(exception)
+                .when(paymentRepository)
+                .saveAndFlush(argThat(order -> order != null && marker.equals(order.description())));
+
+        MvcResult result = createPaymentRaw(request(marker), UUID.randomUUID().toString());
+
+        assertGenericServerError(result);
+        assertThat(result.getResponse().getContentAsString()).doesNotContain(exception.getMessage());
+    }
+
+    static Stream<RuntimeException> internalExceptions() {
+        return Stream.of(
+                new IllegalStateException("internal state detail"),
+                new IllegalArgumentException("internal argument detail"),
+                new InvalidStateTransitionException("internal transition detail"));
     }
 
     @Test

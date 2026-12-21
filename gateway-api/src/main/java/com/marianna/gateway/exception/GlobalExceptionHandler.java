@@ -52,23 +52,6 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return p;
     }
 
-    @ExceptionHandler(IllegalStateException.class)
-    ProblemDetail handleIllegalState(IllegalStateException ex) {
-        log.error("Illegal state transition", ex);
-        var p = ProblemDetail.forStatusAndDetail(
-                HttpStatus.CONFLICT, "The payment is not in a state that allows this operation.");
-        p.setTitle("Invalid State Transition");
-        return p;
-    }
-
-    @ExceptionHandler(IllegalArgumentException.class)
-    ProblemDetail handleIllegalArgument(IllegalArgumentException ex) {
-        log.warn("Invalid request", ex);
-        var p = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "The request is invalid.");
-        p.setTitle("Invalid Request");
-        return p;
-    }
-
     @ExceptionHandler(OptimisticLockingFailureException.class)
     ProblemDetail handleOptimisticLockingFailure(OptimisticLockingFailureException ex) {
         log.error("Concurrent modification", ex);

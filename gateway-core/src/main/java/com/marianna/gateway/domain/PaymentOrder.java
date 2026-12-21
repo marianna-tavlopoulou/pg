@@ -58,7 +58,8 @@ public record PaymentOrder(
      */
     public PaymentOrder withStatus(PaymentStatus newStatus) {
         if (!this.status.canTransitionTo(newStatus)) {
-            throw new IllegalStateException("Cannot transition %s from %s to %s".formatted(id, status, newStatus));
+            throw new InvalidStateTransitionException(
+                    "Cannot transition %s from %s to %s".formatted(id, status, newStatus));
         }
         return new PaymentOrder(
                 id,
